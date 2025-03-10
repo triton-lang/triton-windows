@@ -680,6 +680,10 @@ def download_and_copy_amd_codegen(helper_args: BuildHelperArgs):
     shutil.copy2(source_path, destination_path)
 
 
+def _is_windows_arm64():
+    return platform.system() == "Windows" and platform.machine().lower() in ("arm64", "aarch64")
+
+
 def download_and_copy(name, src_func, dst_path, override_path, version, url_func, helper_args: BuildHelperArgs):
     if helper_args.offline_build:
         return
@@ -689,21 +693,13 @@ def download_and_copy(name, src_func, dst_path, override_path, version, url_func
     base_dir = get_base_dir()
     system = platform.system()
     arch = platform.machine()
-    if system == "Windows":
-        # On Windows we don't need this unless in CI
-        if not _normalize_bool(os.getenv("TRITON_WINDOWS_COPY_NVIDIA_PACKAGES", "")):
-            return
-        if dst_path.startswith("bin/"):
-            dst_path += ".exe"
     # NOTE: This might be wrong for jetson if both grace chips and jetson chips return aarch64
-    arch = {"AMD64": "x86_64", "arm64": "sbsa", "aarch64": "sbsa"}.get(arch, arch)
+    arch = {"AMD64": "x86_64", "ARM64": "arm64", "arm64": "sbsa", "aarch64": "sbsa"}.get(arch, arch)
     supported = {"Linux": "linux", "Darwin": "linux", "Windows": "windows"}
     url = url_func(supported[system], arch, version)
-    if system == "Windows":
-        url = url.replace(".tar.xz", ".zip")
     src_path = src_func(supported[system], arch, version)
-    tmp_path = os.path.join(cache_path, "nvidia", name)  # path to cache the download
-    dst_path = os.path.join(base_dir, "third_party", "nvidia", "backend", dst_path)  # final binary path
+    tmp_path = os.path.join(cache_path, name)  # path to cache the download
+    dst_path = os.path.join(base_dir, dst_path)  # final binary path
     src_path = os.path.join(tmp_path, src_path)
     download = not os.path.exists(src_path)
     if os.path.exists(dst_path) and system == "Linux" and shutil.which(dst_path) is not None:
@@ -732,113 +728,126 @@ class NvidiaToolchainPackage:
     override_attr: str
 
     def archive(self, system, arch):
-        filename = f"{self.component}-{system}-{arch}-{self.version}-archive.tar.xz"
+        extension = ".zip" if system == "windows" else ".tar.xz"
+        filename = f"{self.component}-{system}-{arch}-{self.version}-archive{extension}"
         path = f"{self.component}/{system}-{arch}/{filename}"
         url = f"https://developer.download.nvidia.com/compute/cuda/redist/{path}"
         return DependencyArchive(url, f"nvidia-cuda-redist/{path}")
 
+    def source_path(self, system, arch):
+        archive = self.archive(system, arch)
+        archive_root = archive.filename.removesuffix(".tar.xz").removesuffix(".zip")
+        return f"{archive_root}/{self.src_path}"
 
-def get_nvidia_toolchain_packages():
+
+def get_nvidia_toolchain_packages(need_copy_all=False):
     nvidia_version_path = os.path.join(get_base_dir(), "cmake", "nvidia-toolchain-version.json")
     with open(nvidia_version_path, "r") as nvidia_version_file:
         versions = json.load(nvidia_version_file)
+    # CUDA redistributes Windows ARM64 packages only since CUDA 13.4, so those versions are pinned separately
+    is_windows_arm64 = _is_windows_arm64()
+    versions.update(versions.get("windows-arm64", {}) if is_windows_arm64 else {})
     exe = sysconfig.get_config_var("EXE")
-    crt = "cuda_crt" if int(versions["cudacrt"].split(".")[0]) >= 13 else "cuda_nvcc"
-    return [
+    packages = [
         NvidiaToolchainPackage(
-            name="nvcc",
+            name=f"nvidia/nvcc-{versions['ptxas']}",
             component="cuda_nvcc",
             version=versions["ptxas"],
             src_path=f"bin/ptxas{exe}",
-            dst_path="bin/ptxas",
+            dst_path=f"third_party/nvidia/backend/bin/ptxas{exe}",
             override_attr="ptxas_path",
         ),
-        # Blackwell needs a separate ptxas because this version has Hopper bugs.
-        NvidiaToolchainPackage(
-            name="nvcc-blackwell",
-            component="cuda_nvcc",
-            version=versions["ptxas-blackwell"],
-            src_path=f"bin/ptxas{exe}",
-            dst_path="bin/ptxas-blackwell",
-            override_attr="ptxas_blackwell_path",
-        ),
-        # Vera Rubin needs a newer ptxas; keep it separate so Hopper and
-        # Blackwell stay on the assemblers this branch shipped with.
-        NvidiaToolchainPackage(
-            name="nvcc-rubin",
-            component="cuda_nvcc",
-            version=versions["ptxas-rubin"],
-            src_path=f"bin/ptxas{exe}",
-            dst_path="bin/ptxas-rubin",
-            override_attr="ptxas_rubin_path",
-        ),
-        NvidiaToolchainPackage(
-            name="cuobjdump",
-            component="cuda_cuobjdump",
-            version=versions["cuobjdump"],
-            src_path=f"bin/cuobjdump{exe}",
-            dst_path="bin/cuobjdump",
-            override_attr="cuobjdump_path",
-        ),
-        NvidiaToolchainPackage(
-            name="nvdisasm",
-            component="cuda_nvdisasm",
-            version=versions["nvdisasm"],
-            src_path=f"bin/nvdisasm{exe}",
-            dst_path="bin/nvdisasm",
-            override_attr="nvdisasm_path",
-        ),
-        NvidiaToolchainPackage(
-            name="nvcc-crt",
-            component=crt,
-            version=versions["cudacrt"],
-            src_path="include",
-            dst_path="include",
-            override_attr="cudacrt_path",
-        ),
-        NvidiaToolchainPackage(
-            name="cudart",
-            component="cuda_cudart",
-            version=versions["cudart"],
-            src_path="include",
-            dst_path="include",
-            override_attr="cudart_path",
-        ),
-        NvidiaToolchainPackage(
-            name="cupti",
-            component="cuda_cupti",
-            version=versions["cupti"],
-            src_path="include",
-            dst_path="include",
-            override_attr="cupti_include_path",
-        ),
-        NvidiaToolchainPackage(
-            name="cupti",
-            component="cuda_cupti",
-            version=versions["cupti"],
-            src_path="lib",
-            dst_path="lib/cupti",
-            override_attr="cupti_lib_path",
-        ),
-        NvidiaToolchainPackage(
-            name="cupti-blackwell",
-            component="cuda_cupti",
-            version=versions["cupti-blackwell"],
-            src_path="lib",
-            dst_path="lib/cupti-blackwell",
-            override_attr="cupti_lib_blackwell_path",
-        ),
     ]
+    # ptxas before 13.1 contracts packed f32x2 mul + add into FFMA on sm_100+ even with --fmad=false,
+    # so Blackwell gets its own ptxas. Windows ARM64 already uses a single ptxas 13.4.
+    if not is_windows_arm64 and "ptxas-blackwell" in versions:
+        packages.append(
+            NvidiaToolchainPackage(
+                name=f"nvidia/nvcc-{versions['ptxas-blackwell']}",
+                component="cuda_nvcc",
+                version=versions["ptxas-blackwell"],
+                src_path=f"bin/ptxas{exe}",
+                dst_path=f"third_party/nvidia/backend/bin/ptxas-blackwell{exe}",
+                override_attr="ptxas_blackwell_path",
+            ))
+
+    if need_copy_all:
+        crt = "cuda_crt" if int(versions["cudacrt"].split(".")[0]) >= 13 else "cuda_nvcc"
+        is_windows = platform.system() == "Windows"
+        cupti_lib_version = versions.get("cupti-windows", versions["cupti"]) if is_windows else versions["cupti"]
+        packages.extend([
+            NvidiaToolchainPackage(
+                name=f"nvidia/crt-{versions['cudacrt']}",
+                component=crt,
+                version=versions["cudacrt"],
+                src_path="include",
+                dst_path="third_party/nvidia/backend/include",
+                override_attr="cudacrt_path",
+            ),
+            NvidiaToolchainPackage(
+                name=f"nvidia/cudart-{versions['cudart']}",
+                component="cuda_cudart",
+                version=versions["cudart"],
+                src_path="include",
+                dst_path="third_party/nvidia/backend/include",
+                override_attr="cudart_path",
+            ),
+            NvidiaToolchainPackage(
+                name=f"nvidia/cudart-{versions['cudart']}",
+                component="cuda_cudart",
+                version=versions["cudart"],
+                src_path="lib",
+                dst_path="third_party/nvidia/backend/lib",
+                override_attr="cudart_path",
+            ),
+            NvidiaToolchainPackage(
+                name=f"nvidia/cupti-{versions['cupti']}",
+                component="cuda_cupti",
+                version=versions["cupti"],
+                src_path="include",
+                dst_path="third_party/nvidia/backend/include",
+                override_attr="cupti_include_path",
+            ),
+            NvidiaToolchainPackage(
+                name=f"nvidia/cupti-{cupti_lib_version}",
+                component="cuda_cupti",
+                version=cupti_lib_version,
+                src_path="lib",
+                dst_path="third_party/nvidia/backend/lib/cupti",
+                override_attr="cupti_lib_path",
+            ),
+        ])
+    else:
+        cuda_lib_arch = "arm64" if is_windows_arm64 else "x64"
+        packages.extend([
+            NvidiaToolchainPackage(
+                name=f"nvidia/cudart-{versions['cudart']}",
+                component="cuda_cudart",
+                version=versions["cudart"],
+                src_path="include/cuda.h",
+                dst_path="third_party/nvidia/backend/include/cuda.h",
+                override_attr="cudart_path",
+            ),
+            NvidiaToolchainPackage(
+                name=f"nvidia/cudart-{versions['cudart']}",
+                component="cuda_cudart",
+                version=versions["cudart"],
+                src_path=f"lib/{cuda_lib_arch}/cuda.lib",
+                dst_path=f"third_party/nvidia/backend/lib/{cuda_lib_arch}/cuda.lib",
+                override_attr="cudart_path",
+            ),
+        ])
+    return packages
 
 
 def download_and_copy_dependencies(helper_args: BuildHelperArgs):
     download_and_copy_amd_codegen(helper_args)
 
-    for package in get_nvidia_toolchain_packages():
+    need_copy_all = (check_env_flag("TRITON_BUILD_PROTON", "ON") or check_env_flag("TRITON_BUILD_NVIDIA_GSAN_RUNTIME"))
+    for package in get_nvidia_toolchain_packages(need_copy_all):
         download_and_copy(
             name=package.name,
-            src_func=lambda system, arch, version, package=package:
-            f"{package.archive(system, arch).filename.removesuffix('.tar.xz')}/{package.src_path}",
+            src_func=lambda system, arch, version, package=package: package.source_path(system, arch),
             dst_path=package.dst_path,
             override_path=getattr(helper_args, package.override_attr),
             version=package.version,
