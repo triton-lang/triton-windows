@@ -400,7 +400,8 @@ def is_linux_os(os_id):
 def get_llvm_system_suffix(helper_args: BuildHelperArgs):
     system = platform.system()
     try:
-        arch = {"x86_64": "x64", "AMD64": "x64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine()]
+        arch = {"x86_64": "x64", "AMD64": "x64", "ARM64": "arm64", "arm64": "arm64", "aarch64":
+                "arm64"}[platform.machine()]
     except KeyError:
         arch = platform.machine()
     if helper_args.llvm_system_suffix:
@@ -443,7 +444,15 @@ def get_llvm_package_info(helper_args: BuildHelperArgs):
     system_suffix = get_llvm_system_suffix(helper_args)
     if system_suffix is None:
         return Package("llvm", "LLVM-C.lib", "", "LLVM_INCLUDE_DIRS", "LLVM_LIBRARY_DIR", "LLVM_SYSPATH")
-    archive = get_llvm_archive(system_suffix)
+    llvm_info_path = os.path.join(get_base_dir(), "cmake", "llvm-info.json")
+    with open(llvm_info_path, "r") as llvm_info_file:
+        llvm_info = json.load(llvm_info_file)
+    if system_suffix not in llvm_info["sha256sum"]:
+        print(
+            f"LLVM pre-compiled image is not available for {system_suffix} in {llvm_info_path}. Proceeding with user-configured LLVM from source build."
+        )
+        return Package("llvm", "LLVM-C.lib", "", "LLVM_INCLUDE_DIRS", "LLVM_LIBRARY_DIR", "LLVM_SYSPATH")
+    archive = get_llvm_archive(system_suffix, llvm_info)
     name = archive.filename.removesuffix(".tar.gz")
     # Create a stable symlink that doesn't include revision
     sym_name = f"llvm-{system_suffix}"
