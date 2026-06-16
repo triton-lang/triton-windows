@@ -20,7 +20,7 @@ def load_allocator(source: str, name: str, *, torch_integration: bool = False, e
         from triton.backends.nvidia import driver as nvidia_driver
         library_paths = nvidia_driver.library_dirs()
         includes = list(nvidia_driver.include_dirs)
-        libraries = ["libcuda.so.1"]
+        libraries = ["cuda"] if os.name == "nt" else ["libcuda.so.1"]
         flags = []
     elif backend == "hip":
         from triton.backends.amd import driver as amd_driver
