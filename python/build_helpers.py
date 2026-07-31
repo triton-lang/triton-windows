@@ -866,6 +866,7 @@ def get_nvidia_toolchain_packages(need_copy_all=False):
 def download_and_copy_dependencies(helper_args: BuildHelperArgs):
     download_and_copy_amd_codegen(helper_args)
 
+    is_windows = platform.system() == "Windows"
     need_copy_all = (check_env_flag("TRITON_BUILD_PROTON", "ON") or check_env_flag("TRITON_BUILD_NVIDIA_GSAN_RUNTIME"))
     for package in get_nvidia_toolchain_packages(need_copy_all):
         download_and_copy(
@@ -880,6 +881,7 @@ def download_and_copy_dependencies(helper_args: BuildHelperArgs):
 
     if is_windows:
         tinycc_version = "0.9.28rc-1d8b731"
+        tinycc_arch = "arm64" if _is_windows_arm64() else "x64"
         download_and_copy(
             name=f"tcc/tcc-{tinycc_version}",
             src_func=lambda system, arch, version: ".",
@@ -887,7 +889,7 @@ def download_and_copy_dependencies(helper_args: BuildHelperArgs):
             override_path=None,
             version=tinycc_version,
             url_func=lambda system, arch, version:
-            f"https://github.com/woct0rdho/tinycc/releases/download/v{version}/tcc-{version}-windows-x64.zip",
+            f"https://github.com/woct0rdho/tinycc/releases/download/v{version}/tcc-{version}-windows-{tinycc_arch}.zip",
             helper_args=helper_args,
         )
 
