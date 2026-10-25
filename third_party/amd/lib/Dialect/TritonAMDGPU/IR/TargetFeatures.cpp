@@ -72,6 +72,10 @@ ISAFamily computeISAFamily(const ::mlir::ROCDL::TargetInfo &info) {
       return ISAFamily::CDNA2;
     return ISAFamily::Unknown;
   }
+  if (info.isGeneration(10)) {
+    if (info.has(FEAT_GFX10_3_INSTS))
+      return ISAFamily::RDNA2;
+  }
   if (info.isGeneration(11)) {
     // gfx11.7 carries the gfx12-style 128-bit-operand WMMA instructions.
     if (info.has(FEAT_WMMA_128B_INSTS))
@@ -255,13 +259,15 @@ bool TargetFeatures::supportsBufferAtomicFadd(Type elementType) const {
 bool TargetFeatures::supportsBufferAtomicFMinMax(Type elementType) const {
   auto isaFamily = getISAFamily();
   if (elementType.isF32()) {
-    return llvm::is_contained({ISAFamily::RDNA3, ISAFamily::RDNA4m,
-                               ISAFamily::RDNA4, ISAFamily::CDNA5},
+    return llvm::is_contained({ISAFamily::RDNA2, ISAFamily::RDNA3,
+                               ISAFamily::RDNA4m, ISAFamily::RDNA4,
+                               ISAFamily::CDNA5},
                               isaFamily);
   }
   if (elementType.isF64()) {
-    return llvm::is_contained({ISAFamily::CDNA2, ISAFamily::CDNA3,
-                               ISAFamily::CDNA4, ISAFamily::CDNA5},
+    return llvm::is_contained({ISAFamily::RDNA2, ISAFamily::CDNA2,
+                               ISAFamily::CDNA3, ISAFamily::CDNA4,
+                               ISAFamily::CDNA5},
                               isaFamily);
   }
   return false;
@@ -369,6 +375,7 @@ bool isCDNA(ISAFamily isaFamily) {
 
 bool isRDNA(ISAFamily isaFamily) {
   switch (isaFamily) {
+  case ISAFamily::RDNA2:
   case ISAFamily::RDNA3:
   case ISAFamily::RDNA4m:
   case ISAFamily::RDNA4:
