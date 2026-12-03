@@ -780,7 +780,18 @@ def get_nvidia_toolchain_packages(need_copy_all=False):
             override_attr="ptxas_path",
         ),
     ]
-    # In triton-windows, we do not download a separate ptxas for blackwell
+    # ptxas before 13.1 contracts packed f32x2 mul + add into FFMA on sm_100+ even with --fmad=false,
+    # so Blackwell gets its own ptxas. Windows ARM64 already uses a single ptxas 13.4.
+    if not is_windows_arm64 and "ptxas-blackwell" in versions:
+        packages.append(
+            NvidiaToolchainPackage(
+                name=f"nvidia/nvcc-{versions['ptxas-blackwell']}",
+                component="cuda_nvcc",
+                version=versions["ptxas-blackwell"],
+                src_path=f"bin/ptxas{exe}",
+                dst_path=f"third_party/nvidia/backend/bin/ptxas-blackwell{exe}",
+                override_attr="ptxas_blackwell_path",
+            ))
 
     if need_copy_all:
         crt = "cuda_crt" if int(versions["cudacrt"].split(".")[0]) >= 13 else "cuda_nvcc"

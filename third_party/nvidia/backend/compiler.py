@@ -39,7 +39,12 @@ def min_dot_size(target: GPUTarget):
 
 
 def get_ptxas(arch: int) -> knobs.NvidiaTool:
-    # On Windows, we do not bundle ptxas_blackwell, and there is no reported need to use a specific ptxas_blackwell
+    if arch >= 100:
+        try:
+            return knobs.nvidia.ptxas_blackwell
+        except (RuntimeError, OSError):
+            # Not bundled (for example Windows ARM64, whose single ptxas is already new enough)
+            pass
     return knobs.nvidia.ptxas
 
 
