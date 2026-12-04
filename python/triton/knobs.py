@@ -213,9 +213,12 @@ def find_nvidia_tool(binary: str) -> str:
 class env_nvidia_tool(env_base[str, NvidiaTool]):
 
     def __init__(self, binary: str) -> None:
+        # Name the variable after the tool, not the file name: on Windows the file is ptxas.exe,
+        # but the variable is TRITON_PTXAS_PATH, not TRITON_PTXAS.EXE_PATH
+        key = f"TRITON_{binary.upper().replace('-', '_')}_PATH"
         binary += sysconfig.get_config_var("EXE")
         self.binary = binary
-        super().__init__(f"TRITON_{binary.upper().replace('-', '_')}_PATH")
+        super().__init__(key)
 
     def get(self) -> NvidiaTool:
         return self.transform(getenv(self.key))
