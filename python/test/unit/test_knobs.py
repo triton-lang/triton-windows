@@ -789,6 +789,14 @@ def test_nvidia_tool(fresh_knobs, tmp_path, monkeypatch):
     assert fresh_knobs.nvidia.ptxas_options is None
 
 
+def test_nvidia_tool_env_names(fresh_knobs):
+    # The variable is named after the tool on every platform, also on Windows where the file is ptxas.exe
+    tools = vars(type(fresh_knobs.nvidia))
+    assert tools["ptxas"].key == "TRITON_PTXAS_PATH"
+    assert tools["cuobjdump"].key == "TRITON_CUOBJDUMP_PATH"
+    assert tools["nvdisasm"].key == "TRITON_NVDISASM_PATH"
+
+
 def test_opt_bool(fresh_knobs_including_libraries, monkeypatch):
     fresh_knobs = fresh_knobs_including_libraries
     assert fresh_knobs.amd.use_block_pingpong is None
