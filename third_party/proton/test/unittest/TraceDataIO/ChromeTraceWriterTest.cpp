@@ -2,7 +2,6 @@
 #include "TraceDataIO/TraceWriter.h"
 #include "nlohmann/json.hpp"
 #include <cerrno>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -10,23 +9,43 @@
 #include <gtest/gtest.h>
 #include <iostream>
 #include <system_error>
-#include <unistd.h>
 #include <vector>
+#ifdef _WIN32
+#include <cstdlib>
+#include <direct.h>
+#else
+#include <unistd.h>
+#endif
 
 using json = nlohmann::json;
 using namespace proton;
+
+namespace {
+
+std::filesystem::path createUniqueTempDir(std::string pattern) {
+#ifdef _WIN32
+  if (_mktemp_s(pattern.data(), pattern.size() + 1) != 0)
+    return {};
+  if (_mkdir(pattern.c_str()) != 0)
+    return {};
+  return pattern;
+#else
+  char *created = ::mkdtemp(pattern.data());
+  return created ? std::filesystem::path(created) : std::filesystem::path();
+#endif
+}
+
+} // namespace
 
 class ChromeTraceWriterTest : public ::testing::Test {
 public:
   void SetUp() override {
     // CTest can run individual cases alongside the whole test executable.
-    std::string pattern =
+    chromeTraceDir = createUniqueTempDir(
         (std::filesystem::temp_directory_path() / "proton-chrome-trace-XXXXXX")
-            .string();
-    char *created = ::mkdtemp(pattern.data());
-    ASSERT_NE(created, nullptr) << std::strerror(errno);
+            .string());
+    ASSERT_FALSE(chromeTraceDir.empty()) << std::strerror(errno);
 
-    chromeTraceDir = created;
     chromeTracePath = (chromeTraceDir / "chrome_trace.json").string();
   }
 
