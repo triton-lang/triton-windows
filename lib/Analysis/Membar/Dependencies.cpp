@@ -39,7 +39,7 @@ MembarDemands discoverDemands(const MembarCFG<OpModel> &cfg,
     // A backedge or call can change which view the source descriptor selects.
     // Its physical footprint still covers every possible origin.
     auto trackRebind = [&](Edge edge, unsigned, unsigned &rebound) {
-      rebound |= cfg.invalidatesIteration(edge, source);
+      rebound |= static_cast<unsigned>(cfg.invalidatesIteration(edge, source));
     };
     if (!shared.accesses.empty() || (shared.threads.pending & allJoins)) {
       walkEdges<unsigned>(
