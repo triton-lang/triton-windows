@@ -703,8 +703,15 @@ static CUresult setSmallTensorMapAllocationClass(CUtensorMap *map) {
   static SetAllocationClass setAllocationClass;
   static bool lookedUp;
   if (!lookedUp) {
+#ifdef _WIN32
+    HMODULE driver = GetModuleHandleA("nvcuda.dll");
+    if (driver)
+      setAllocationClass = (SetAllocationClass)GetProcAddress(
+          driver, "cuTensorMapSetAllocationClass");
+#else
     setAllocationClass = (SetAllocationClass)dlsym(
         RTLD_DEFAULT, "cuTensorMapSetAllocationClass");
+#endif
     lookedUp = true;
   }
   if (setAllocationClass)
