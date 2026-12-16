@@ -28,6 +28,13 @@ option(TRITON_BUILD_UT "Build C++ Triton Unit Tests" ON)
 option(TRITON_BUILD_WITH_CCACHE "Build with ccache (if available)" ON)
 option(TRITON_OFFLINE_BUILD "Build without downloading dependencies" OFF)
 option(TRITON_EXT_ENABLED "Build with default visibility for Triton+LLVM symbol exposure to plugin extensions" OFF)
+set(TRITON_WIN_EXPORTS_DEF "" CACHE FILEPATH "Windows, TRITON_EXT_ENABLED: .def listing what libtriton exports to extensions")
+set(TRITON_WIN_EXPORTS_RSP "" CACHE FILEPATH "Windows, TRITON_EXT_ENABLED: response file of LLVM/MLIR libs for the export relink")
+if(WIN32 AND TRITON_EXT_ENABLED)
+  # Route MLIR TypeIDs through the registration function so that type identity survives
+  # the DLL boundary. The LLVM the build links against must use the same define.
+  add_compile_definitions(MLIR_USE_FALLBACK_TYPE_IDS=1)
+endif()
 set(TRITON_CODEGEN_BACKENDS "" CACHE STRING "Enable different codegen backends")
 set(TRITON_VERSION "" CACHE STRING "Triton version string (passed from setup.py)")
 
@@ -482,6 +489,17 @@ if(TRITON_BUILD_PYTHON_MODULE)
     target_link_libraries(triton PRIVATE z)
   endif()
   target_link_options(triton PRIVATE ${LLVM_LDFLAGS})
+
+  if(WIN32 AND TRITON_EXT_ENABLED AND TRITON_WIN_EXPORTS_DEF)
+    # A DLL exports only what it lists, and at most 64K symbols, so libtriton exports the
+    # set an extension needs (generated from the extension's objects).
+    target_link_options(triton PRIVATE "/DEF:${TRITON_WIN_EXPORTS_DEF}")
+    set_property(TARGET triton APPEND PROPERTY LINK_DEPENDS "${TRITON_WIN_EXPORTS_DEF}")
+    if(TRITON_WIN_EXPORTS_RSP)
+      target_link_options(triton PRIVATE "@${TRITON_WIN_EXPORTS_RSP}")
+      set_property(TARGET triton APPEND PROPERTY LINK_DEPENDS "${TRITON_WIN_EXPORTS_RSP}")
+    endif()
+  endif()
 
   if(NOT TRITON_EXT_ENABLED)
     # When extensions are disabled, only export the Python entrypoint.
