@@ -140,14 +140,14 @@ CutSolver<Facts>::search(const llvm::BitVector &selected,
       // The insertion point precedes even a leading acquire. The producer
       // starts at exit, after any internal scratch rendezvous.
       if (state != root) {
-        advanced |= bool(from.fixed.before & acquire);
+        advanced |= (from.fixed.before & acquire) ? 1u : 0u;
         if (covered(from.fixed.inside, advanced))
           continue;
-        advanced |= bool(from.fixed.inside & acquire);
+        advanced |= (from.fixed.inside & acquire) ? 1u : 0u;
       }
       if (covered(from.fixed.after, advanced))
         continue;
-      advanced |= bool(from.fixed.after & acquire);
+      advanced |= (from.fixed.after & acquire) ? 1u : 0u;
       for (Edge edge : from.next) {
         bool mayExitWorker =
             workerSource && (state == root || (state & states));
