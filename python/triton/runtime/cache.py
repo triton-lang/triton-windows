@@ -6,8 +6,10 @@ from typing import Dict, List, Optional
 import base64
 import hashlib
 import functools
+import shutil
 import sysconfig
 import threading
+import time
 import weakref
 from contextlib import contextmanager
 
@@ -44,6 +46,22 @@ class CacheManager(ABC):
 _compile_lock_guard = threading.Lock()
 _compile_locks = weakref.WeakValueDictionary()
 _compile_owner = threading.local()
+
+
+def _replace(src: str, dst: str) -> None:
+    if os.name == "nt":
+        # On Windows, os.replace raises PermissionError while any process has src or dst open.
+        for delay in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5):
+            try:
+                os.replace(src, dst)
+                return
+            except PermissionError:
+                if os.path.exists(dst):
+                    # Another process already put this file into the cache.
+                    return
+                # Something else, like a virus scanner, has src open. Wait until it is done.
+                time.sleep(delay)
+    os.replace(src, dst)
 
 
 class FileCacheManager(CacheManager):
@@ -158,16 +176,12 @@ class FileCacheManager(CacheManager):
             f.write(data)
         # Replace is guaranteed to be atomic on POSIX systems if it succeeds
         # so filepath cannot see a partial write
-        try:
-            os.replace(temp_path, filepath)
-        except PermissionError:
-            # Ignore PermissionError on Windows because it happens when another process already
-            # put a file into the cache and locked it by opening it.
-            if os.name == "nt":
-                os.remove(temp_path)
-            else:
-                raise
-        os.removedirs(temp_dir)
+        _replace(temp_path, filepath)
+        if os.name == "nt":
+            # temp_path may still exist, and may still be open in another process
+            shutil.rmtree(temp_dir, ignore_errors=True)
+        else:
+            os.removedirs(temp_dir)
         return filepath
 
 

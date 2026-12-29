@@ -65,6 +65,29 @@ def test_concurrent_file_cache_miss(fresh_triton_cache, monkeypatch, fail_first)
     assert len(builds) == 1 + int(fail_first)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows file locking")
+@pytest.mark.parametrize("cached, locked", [(False, "temp"), (True, "temp"), (True, "target")])
+def test_file_cache_put_while_file_is_open(fresh_triton_cache, monkeypatch, cached, locked):
+    manager = FileCacheManager("key")
+    if cached:
+        manager.put(b"data", "file")
+    replace = os.replace
+    timers = []
+
+    def replace_while_open(src, dst):
+        if not timers:
+            # Without FILE_SHARE_DELETE, an open file can be neither renamed nor removed.
+            handle = open(src if locked == "temp" else dst, "rb")
+            timers.append(threading.Timer(0.1, handle.close))
+            timers[0].start()
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", replace_while_open)
+    path = manager.put(b"data", "file")
+    timers[0].join()
+    assert pathlib.Path(path).read_bytes() == b"data"
+
+
 def test_independent_file_cache_compiles(fresh_triton_cache, monkeypatch):
 
     @triton.jit
