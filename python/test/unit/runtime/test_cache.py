@@ -86,6 +86,29 @@ def test_independent_file_cache_compiles(fresh_triton_cache, monkeypatch):
         assert len({f.result(timeout=60).hash for f in futures}) == 2
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows file locking")
+def test_cached_kernel_loads_while_its_files_are_locked(fresh_triton_cache):
+    import msvcrt
+
+    @triton.jit
+    def kernel(x):
+        tl.store(x, 1)
+
+    src = triton.compiler.ASTSource(kernel, {"x": "*i32"})
+    target = triton.runtime.driver.active.get_current_target()
+    compiled = triton.compile(src, target=target)
+    for path in compiled.metadata_group.values():
+        with open(path, "rb") as file:
+            # Reading a locked file fails like opening one that another process is replacing.
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+            unlock = threading.Timer(0.1, msvcrt.locking, (file.fileno(), msvcrt.LK_UNLCK, 1))
+            unlock.start()
+            try:
+                assert triton.compile(src, target=target).hash == compiled.hash
+            finally:
+                unlock.join()
+
+
 def test_file_cache_nested_build_does_not_wait_for_another_builder(fresh_triton_cache):
     manager = FileCacheManager("nested")
     held = threading.Event()
