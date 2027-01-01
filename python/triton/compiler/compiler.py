@@ -420,12 +420,23 @@ def _raise_error(err, *args, **kwargs):
     raise copy.deepcopy(err)
 
 
+def _read_cached(read):
+    if os.name == "nt":
+        # On Windows, reading a file raises PermissionError while another process replaces it in the cache.
+        for delay in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5):
+            try:
+                return read()
+            except PermissionError:
+                time.sleep(delay)
+    return read()
+
+
 class CompiledKernel:
 
     def __init__(self, src, metadata_group, hash):
         from collections import namedtuple
         metadata_path = next((Path(p) for c, p in metadata_group.items() if c.endswith(".json")))
-        metadata = json.loads(metadata_path.read_text())
+        metadata = json.loads(_read_cached(metadata_path.read_text))
         # JSON serialization dumps the target as a dict. Restore it to a GPUTarget.
         target = metadata['target']
         metadata['target'] = GPUTarget(target['backend'], target['arch'], target['warp_size'])
@@ -440,7 +451,8 @@ class CompiledKernel:
         asm_files = [Path(p) for c, p in metadata_group.items() if not c.endswith(".json")]
         binary_ext = backend.binary_ext
         self.asm = AsmDict({
-            file.suffix[1:]: file.read_bytes() if file.suffix[1:] == binary_ext else file.read_text()
+            file.suffix[1:]:
+            _read_cached(file.read_bytes if file.suffix[1:] == binary_ext else file.read_text)
             for file in asm_files
         })
         self.metadata_group = metadata_group
